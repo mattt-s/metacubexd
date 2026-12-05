@@ -67,7 +67,7 @@ describe('composables/useApi release helpers', () => {
     ).__METACUBEXD_CONFIG__ = { githubToken: 'runtime-token' }
     githubGet.mockReturnValue(responseJson([release()]))
 
-    await api.backendReleaseAPI('v1.0.0')
+    await api.fetchBackendReleasesAPI('v1.0.0')
 
     const options = kyCreate.mock.calls[0]?.[0] as { headers: Headers }
     expect(options.headers.get('Accept')).toBe('application/vnd.github+json')
@@ -77,7 +77,7 @@ describe('composables/useApi release helpers', () => {
   it('keeps GitHub release requests anonymous when no token is configured', async () => {
     githubGet.mockReturnValue(responseJson([release()]))
 
-    await api.backendReleaseAPI('v1.0.0')
+    await api.fetchBackendReleasesAPI('v1.0.0')
 
     const options = kyCreate.mock.calls[0]?.[0] as { headers: Headers }
     expect(options.headers.get('Accept')).toBe('application/vnd.github+json')
@@ -87,9 +87,8 @@ describe('composables/useApi release helpers', () => {
   it('shares two requests between concurrent update checks and changelog lists', async () => {
     githubGet.mockReturnValue(responseJson([release({ tag_name: 'v1.1.0' })]))
 
-    const [frontend, backend, frontendList, backendList] = await Promise.all([
+    const [frontend, frontendList, backendList] = await Promise.all([
       api.frontendReleaseAPI('v1.0.0'),
-      api.backendReleaseAPI('v1.0.0'),
       api.fetchFrontendReleasesAPI('v1.0.0'),
       api.fetchBackendReleasesAPI('v1.0.0'),
     ])
@@ -110,7 +109,6 @@ describe('composables/useApi release helpers', () => {
       },
     )
     expect(frontend).toEqual({ isUpdateAvailable: true, changelog: 'notes' })
-    expect(backend).toEqual(frontend)
     expect(frontendList[0]?.version).toBe('v1.1.0')
     expect(backendList[0]?.version).toBe('v1.1.0')
 
@@ -160,7 +158,7 @@ describe('composables/useApi release helpers', () => {
     githubGet.mockReturnValueOnce({ json: () => Promise.reject(error) })
     await expect(api.frontendReleaseAPI('v1.0.0')).rejects.toBe(error)
     now.mockReturnValue(3_599_999)
-    await expect(api.backendReleaseAPI('v1.0.0')).rejects.toBe(error)
+    await expect(api.fetchBackendReleasesAPI('v1.0.0')).rejects.toBe(error)
     expect(githubGet).toHaveBeenCalledOnce()
     now.mockReturnValue(3_600_000)
     githubGet.mockReturnValue(
@@ -169,7 +167,9 @@ describe('composables/useApi release helpers', () => {
         release({ tag_name: 'v2.0.0' }),
       ]),
     )
-    expect((await api.backendReleaseAPI('v1.0.0')).isUpdateAvailable).toBe(true)
+    expect(
+      (await api.fetchBackendReleasesAPI('v1.0.0')).map((r) => r.version),
+    ).toContain('v2.0.0')
   })
 
   it('clears failed in-flight requests so a later attempt can recover', async () => {
@@ -200,9 +200,6 @@ describe('composables/useApi release helpers', () => {
     expect((await api.frontendReleaseAPI('v1.0.0')).isUpdateAvailable).toBe(
       false,
     )
-    expect((await api.backendReleaseAPI('v1.0.0')).isUpdateAvailable).toBe(
-      false,
-    )
     expect(
       (await api.fetchFrontendReleasesAPI('v1.0.0')).map((r) => r.version),
     ).toEqual(['v2.0.0-beta', 'v1.0.0'])
@@ -224,7 +221,7 @@ describe('composables/useApi release helpers', () => {
       'alpha-6c49454',
     ],
   ])(
-    'checks %s using the matching repository and assets',
+    'lists %s releases from the matching repository and assets',
     async (version, repository, suffix) => {
       githubGet.mockReturnValue(
         responseJson([
@@ -238,14 +235,7 @@ describe('composables/useApi release helpers', () => {
         ]),
       )
 
-      const [result, releases] = await Promise.all([
-        api.backendReleaseAPI(version),
-        api.fetchBackendReleasesAPI(version),
-      ])
-      expect(result).toEqual({
-        isUpdateAvailable: false,
-        changelog: 'alpha notes',
-      })
+      const releases = await api.fetchBackendReleasesAPI(version)
       expect(releases).toEqual([
         {
           version: 'Prerelease-Alpha',
@@ -263,30 +253,6 @@ describe('composables/useApi release helpers', () => {
       )
     },
   )
-
-  it('caches an alpha tag lookup when it is missing from the first page', async () => {
-    githubGet
-      .mockReturnValueOnce(responseJson([release()]))
-      .mockReturnValueOnce(
-        responseJson(
-          release({
-            tag_name: 'Prerelease-Alpha',
-            prerelease: true,
-            assets: [{ name: 'mihomo-alpha-smart-new.zip' }],
-          }),
-        ),
-      )
-
-    expect(
-      (await api.backendReleaseAPI(VERNESONG_VERSION)).isUpdateAvailable,
-    ).toBe(true)
-    await api.backendReleaseAPI(VERNESONG_VERSION)
-    expect(githubGet).toHaveBeenCalledTimes(2)
-    expect(githubGet).toHaveBeenLastCalledWith(
-      'repos/vernesong/mihomo/releases/tags/Prerelease-Alpha',
-      { cache: 'reload', retry: 0 },
-    )
-  })
 
   it('caches the latest stable lookup when the first page only contains prereleases', async () => {
     githubGet
@@ -314,22 +280,13 @@ describe('composables/useApi release helpers', () => {
     )
 
     expect(
-      (await api.backendReleaseAPI('meta-6c49454')).isUpdateAvailable,
-    ).toBe(false)
-    expect(
       (await api.fetchBackendReleasesAPI('meta-6c49454'))[0]?.isCurrent,
     ).toBe(true)
     expect(githubGet).toHaveBeenCalledOnce()
   })
 
-  it('does not query Mihomo releases for sing-box or unsupported beta builds', async () => {
-    expect(await api.backendReleaseAPI('sing-box 1.12.0')).toEqual({
-      isUpdateAvailable: false,
-    })
+  it('does not list Mihomo releases for sing-box or unsupported beta builds', async () => {
     expect(await api.fetchBackendReleasesAPI('sing-box 1.12.0')).toEqual([])
-    expect(await api.backendReleaseAPI('beta-old')).toEqual({
-      isUpdateAvailable: false,
-    })
     expect(await api.fetchBackendReleasesAPI('beta-old')).toEqual([])
     expect(githubGet).not.toHaveBeenCalled()
   })

@@ -10,7 +10,6 @@ import {
 } from '@floating-ui/vue'
 import { IconInfoCircle } from '@tabler/icons-vue'
 import {
-  backendReleaseAPI,
   fetchBackendReleasesAPI,
   fetchFrontendReleasesAPI,
   frontendReleaseAPI,
@@ -53,7 +52,6 @@ const frontendRelease = ref<{
   isUpdateAvailable: boolean
   changelog?: string
 }>()
-const backendRelease = ref<{ isUpdateAvailable: boolean; changelog?: string }>()
 
 const frontendReleases = ref<ReleaseInfo[]>([])
 const backendReleases = ref<ReleaseInfo[]>([])
@@ -63,7 +61,6 @@ const isLoadingBackendReleases = ref(true)
 
 // Computed for loading states
 const upgradingUI = computed(() => configActions.upgradingUI.value)
-const upgradingBackend = computed(() => configActions.upgradingBackend.value)
 
 // Floating UI for frontend tooltip
 const frontendReference = ref<HTMLElement | null>(null)
@@ -224,12 +221,6 @@ async function fetchReleaseInfo() {
   } catch (err) {
     console.error('Failed to fetch frontend release:', err)
   }
-
-  try {
-    backendRelease.value = await backendReleaseAPI(actualBackendVersion.value)
-  } catch (err) {
-    console.error('Failed to fetch backend release:', err)
-  }
 }
 
 // Fetch releases list
@@ -273,26 +264,12 @@ async function handleFrontendUpgrade() {
   window.location.reload()
 }
 
-async function handleBackendUpgrade() {
-  if (upgradingBackend.value || !backendRelease.value?.isUpdateAvailable) return
-
-  // #2069: same accidental-click guard as the dashboard upgrade above.
-  if (!window.confirm(t('upgradeCoreConfirm'))) return
-
-  await configActions.upgradeBackendAPI()
-  window.location.reload()
-}
-
 // Collapsed sidebar rail: the default-collapsed sidebar previously rendered
 // nothing here, hiding both the versions and the update-available ping. Surface
 // them on one compact button (title/aria for the versions, ping for an update).
 const { t } = useI18n()
 
-const hasUpdate = computed(
-  () =>
-    !!frontendRelease.value?.isUpdateAvailable ||
-    !!backendRelease.value?.isUpdateAvailable,
-)
+const hasUpdate = computed(() => !!frontendRelease.value?.isUpdateAvailable)
 
 const versionsTitle = computed(() => {
   const base = `UI ${actualFrontendVersion.value} · Core ${actualBackendVersion.value}`
@@ -300,8 +277,7 @@ const versionsTitle = computed(() => {
 })
 
 function onCollapsedClick() {
-  if (frontendRelease.value?.isUpdateAvailable) return handleFrontendUpgrade()
-  if (backendRelease.value?.isUpdateAvailable) handleBackendUpgrade()
+  if (frontendRelease.value?.isUpdateAvailable) handleFrontendUpgrade()
 }
 
 // Watch for backend version changes
@@ -387,27 +363,11 @@ watch(
       ref="backendReference"
       type="button"
       class="btn relative btn-sm"
-      @click="handleBackendUpgrade"
       @mouseenter="onBackendMouseEnter"
       @mouseleave="onBackendMouseLeave"
     >
-      <!-- Update indicator -->
-      <span
-        v-if="backendRelease?.isUpdateAvailable"
-        class="absolute top-2 right-2 inline-grid translate-x-1/2 -translate-y-1/2"
-      >
-        <span
-          class="col-start-1 row-start-1 h-2 w-2 animate-ping rounded-full bg-info"
-        />
-        <span class="col-start-1 row-start-1 h-2 w-2 rounded-full bg-info" />
-      </span>
-
       <span class="flex w-full items-center justify-center gap-2 text-xs">
         {{ actualBackendVersion }}
-        <span
-          v-if="upgradingBackend"
-          class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent"
-        />
       </span>
     </button>
 

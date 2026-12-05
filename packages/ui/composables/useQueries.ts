@@ -407,15 +407,6 @@ export function useUpdateGEOMutation() {
   })
 }
 
-export function useUpgradeBackendMutation() {
-  return useMutation({
-    mutationFn: async () => {
-      const request = createRequest()
-      await request.post('upgrade')
-    },
-  })
-}
-
 export function useUpgradeUIMutation() {
   return useMutation({
     mutationFn: async () => {

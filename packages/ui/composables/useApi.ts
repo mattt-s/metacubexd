@@ -475,7 +475,6 @@ export function useConfigActions() {
   const updatingGEODatabases = ref(false)
   const flushingFakeIPData = ref(false)
   const flushingDNSCache = ref(false)
-  const upgradingBackend = ref(false)
   const upgradingUI = ref(false)
   const restartingBackend = ref(false)
 
@@ -563,18 +562,6 @@ export function useConfigActions() {
     }
   }
 
-  const upgradeBackendAPI = async () => {
-    const request = useRequest()
-    upgradingBackend.value = true
-    try {
-      await request.post('upgrade')
-    } catch {
-      /* empty */
-    } finally {
-      upgradingBackend.value = false
-    }
-  }
-
   const upgradeUIAPI = async () => {
     const request = useRequest()
     upgradingUI.value = true
@@ -605,7 +592,6 @@ export function useConfigActions() {
     updatingGEODatabases,
     flushingFakeIPData,
     flushingDNSCache,
-    upgradingBackend,
     upgradingUI,
     restartingBackend,
     fetchingRemoteConfig,
@@ -613,7 +599,6 @@ export function useConfigActions() {
     flushFakeIPDataAPI,
     flushDNSCacheAPI,
     updateGEODatabasesAPI,
-    upgradeBackendAPI,
     upgradeUIAPI,
     restartBackendAPI,
     fetchRemoteConfigAPI,
@@ -840,47 +825,6 @@ export async function frontendReleaseAPI(currentVersion: string) {
 
   return {
     isUpdateAvailable: compareVersions(release.tag_name, currentVersion) > 0,
-    changelog: release.body ?? '',
-  }
-}
-
-export async function backendReleaseAPI(currentVersion: string) {
-  // sing-box serves the clash API but isn't mihomo; checking its version
-  // against the mihomo release feed would always report a bogus "update
-  // available". Skip the check entirely for sing-box (#1870).
-  if (isSingBoxVersion(currentVersion)) return { isUpdateAvailable: false }
-
-  const { channel, repositoryURL, versionSuffix } =
-    resolveBackendReleaseTarget(currentVersion)
-
-  if (channel === 'beta') return { isUpdateAvailable: false }
-  const githubAPI = useGithubAPI()
-  let release: ReleaseAPIResponse | undefined
-  if (channel === 'alpha') {
-    const releases = await cachedReleaseRequest(
-      githubAPI,
-      `${repositoryURL}/releases`,
-      20,
-    )
-    release = releases.find(
-      (release) => release.tag_name === 'Prerelease-Alpha',
-    )
-    release ??= (
-      await cachedReleaseRequest(
-        githubAPI,
-        `${repositoryURL}/releases/tags/Prerelease-Alpha`,
-      )
-    )[0]
-  } else {
-    release = await latestStableRelease(githubAPI, repositoryURL)
-  }
-  if (!release) return { isUpdateAvailable: false }
-
-  return {
-    isUpdateAvailable:
-      channel === 'stable'
-        ? compareVersions(release.tag_name, currentVersion) > 0
-        : !release.assets.some(({ name }) => name.includes(versionSuffix)),
     changelog: release.body ?? '',
   }
 }
