@@ -736,11 +736,11 @@ async function latestStableRelease(
   )
 }
 
+// This fork publishes its own dashboard releases; check those, not upstream's.
+const UI_REPOSITORY_URL = 'repos/mattt-s/metacubexd'
+
 export async function frontendReleaseAPI(currentVersion: string) {
-  const release = await latestStableRelease(
-    useGithubAPI(),
-    'repos/MetaCubeX/metacubexd',
-  )
+  const release = await latestStableRelease(useGithubAPI(), UI_REPOSITORY_URL)
   if (!release) return { isUpdateAvailable: false }
 
   return {
@@ -767,7 +767,7 @@ export async function fetchFrontendReleasesAPI(
 ): Promise<ReleaseInfo[]> {
   const releases = await cachedReleaseRequest(
     useGithubAPI(),
-    'repos/MetaCubeX/metacubexd/releases',
+    `${UI_REPOSITORY_URL}/releases`,
     Math.max(20, count),
   )
 

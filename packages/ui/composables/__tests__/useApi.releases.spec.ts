@@ -92,7 +92,7 @@ describe('composables/useApi release helpers', () => {
 
     expect(githubGet).toHaveBeenCalledOnce()
     expect(githubGet).toHaveBeenCalledWith(
-      'repos/MetaCubeX/metacubexd/releases?per_page=20',
+      'repos/mattt-s/metacubexd/releases?per_page=20',
       {
         cache: 'reload',
         retry: 0,
@@ -205,7 +205,7 @@ describe('composables/useApi release helpers', () => {
     await api.frontendReleaseAPI('v1.0.0')
     expect(githubGet).toHaveBeenCalledTimes(2)
     expect(githubGet).toHaveBeenLastCalledWith(
-      'repos/MetaCubeX/metacubexd/releases/latest',
+      'repos/mattt-s/metacubexd/releases/latest',
       { cache: 'reload', retry: 0 },
     )
   })
