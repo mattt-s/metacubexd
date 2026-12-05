@@ -263,12 +263,17 @@ export const useProxiesStore = defineStore('proxies', () => {
     testUrl: string | null,
     delay: number,
   ) => {
-    const resolvedNodeName = getNowProxyNodeName(nodeName)
+    // A group member's reading belongs to the group itself: resolving it to
+    // the selected leaf would overwrite the leaf's own measurement.
+    const group = isGroupProbeTarget(nodeName)
+    const resolvedNodeName = group ? nodeName : getNowProxyNodeName(nodeName)
     const finalTestUrl = normalizeLatencyTestUrl(testUrl)
     const resultDelay = Number.isFinite(delay)
       ? delay
       : configStore.latencyQualityMap.NOT_CONNECTED
 
+    // A fresh batch reading supersedes any earlier interactive probe.
+    if (group) delete groupProbes[nodeName]
     replaceNodeLatency(resolvedNodeName, finalTestUrl, resultDelay)
   }
 
@@ -483,17 +488,22 @@ export const useProxiesStore = defineStore('proxies', () => {
   // Get latency by name
   const getLatencyByName = (name: string, testUrl: string | null) => {
     const finalTestUrl = configStore.resolveLatencyTestUrl(testUrl)
-    if (isGroupProbeTarget(name)) {
-      return (
-        groupProbeHistory(name, finalTestUrl).at(-1)?.delay ??
-        configStore.latencyQualityMap.NOT_CONNECTED
-      )
+    const group = isGroupProbeTarget(name)
+    if (group) {
+      const probed = groupProbeHistory(name, finalTestUrl).at(-1)?.delay
+      if (probed !== undefined) return probed
     }
     const latencyMapValue = latencyMap.value
     const nowName = getNowProxyNodeName(name)
 
-    const nodeLatencies = latencyMapValue[nowName]
-    const groupLatencies = latencyMapValue[name]
+    // A group's own reading (recorded by the core whenever the group is
+    // tested, alone or as a member of another group's test) wins over its
+    // selected leaf's; the leaf is only a fallback when the group itself has
+    // never been measured.
+    const ownLatencies = latencyMapValue[name]
+    const leafLatencies = latencyMapValue[nowName]
+    const nodeLatencies = group ? ownLatencies : leafLatencies
+    const groupLatencies = group ? leafLatencies : ownLatencies
 
     // A successful reading for the requested test url always wins.
     const direct = nodeLatencies?.[finalTestUrl]
@@ -517,17 +527,25 @@ export const useProxiesStore = defineStore('proxies', () => {
   // Get latency history by name
   const getLatencyHistoryByName = (name: string, testUrl: string | null) => {
     const finalTestUrl = configStore.resolveLatencyTestUrl(testUrl)
-    if (isGroupProbeTarget(name)) return groupProbeHistory(name, finalTestUrl)
+    const group = isGroupProbeTarget(name)
+    if (group) {
+      const probed = groupProbeHistory(name, finalTestUrl)
+      if (probed.length) return probed
+    }
     const nowProxyNodeName = getNowProxyNodeName(name)
     const nowHistories =
       proxyNodeMap.value[nowProxyNodeName]?.latencyTestHistory || {}
     const proxyHistories = proxyNodeMap.value[name]?.latencyTestHistory || {}
+    // Same precedence as getLatencyByName: a group's own series first.
+    const [first, second] = group
+      ? [proxyHistories, nowHistories]
+      : [nowHistories, proxyHistories]
 
     // Prefer the requested url's series; otherwise reuse any non-empty series
     // the node recorded under another url so the bar mirrors getLatencyByName.
     return (
-      pickLatencyHistory(nowHistories, finalTestUrl) ??
-      pickLatencyHistory(proxyHistories, finalTestUrl) ??
+      pickLatencyHistory(first, finalTestUrl) ??
+      pickLatencyHistory(second, finalTestUrl) ??
       []
     )
   }
@@ -706,7 +724,9 @@ export const useProxiesStore = defineStore('proxies', () => {
       const failedDelay = configStore.latencyQualityMap.NOT_CONNECTED
       const failedResults: Record<string, number> = {}
       for (const memberName of memberNames) {
-        const resolved = getNowProxyNodeName(memberName)
+        const resolved = isGroupProbeTarget(memberName)
+          ? memberName
+          : getNowProxyNodeName(memberName)
         if (!resolved) continue
         failedResults[resolved] = failedDelay
         appendLatencyHistoryEntry(resolved, finalTestUrl, failedDelay)

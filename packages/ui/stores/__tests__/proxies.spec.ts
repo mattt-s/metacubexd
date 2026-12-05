@@ -132,7 +132,8 @@ describe('stores/proxies latency state', () => {
     })
     const store = useProxiesStore()
     await store.fetchProxies()
-    expect(store.getLatencyByName('parent', url)).toBe(0)
+    // Never measured itself: the group falls back to its selected leaf.
+    expect(store.getLatencyByName('parent', url)).toBe(64)
     expect(store.getLatencyByName(leaf.name, url)).toBe(64)
 
     apiMocks.proxyLatencyTestAPI.mockResolvedValueOnce({ delay: 42 })
@@ -145,7 +146,7 @@ describe('stores/proxies latency state', () => {
     )
     expect(store.getLatencyByName('parent', url)).toBe(42)
     expect(store.getLatencyByName(leaf.name, url)).toBe(64)
-    expect(store.getLatencyByName('child', url)).toBe(0)
+    expect(store.getLatencyByName('child', url)).toBe(64)
 
     apiMocks.proxyLatencyTestAPI.mockResolvedValueOnce({ delay: 51 })
     await store.proxyLatencyTest(leaf.name, 'subscription', url, 5000)
@@ -180,6 +181,52 @@ describe('stores/proxies latency state', () => {
     await testing
     expect(store.isTesting('parent')).toBe(false)
     expect(store.getLatencyByName('parent', url)).toBe(0)
+  })
+
+  it('shows group speedtest readings for nested groups and keeps them across a refetch', async () => {
+    const url = 'https://latency.test/204'
+    const leafHistory = [{ time: '2026-05-19T13:17:31Z', delay: 64 }]
+    const groupHistory = [{ time: '2026-05-19T13:18:00Z', delay: 88 }]
+    const proxiesWith = (jpHistory: typeof groupHistory) => ({
+      proxies: {
+        PROXY: proxy({
+          name: 'PROXY',
+          type: 'Selector',
+          now: 'JP',
+          all: ['JP', 'node-a'],
+          testUrl: url,
+        }),
+        JP: proxy({
+          name: 'JP',
+          type: 'URLTest',
+          now: 'node-a',
+          all: ['node-a'],
+          extra: { [url]: { history: jpHistory } },
+        }),
+        'node-a': proxy({ extra: { [url]: { history: leafHistory } } }),
+      },
+    })
+    apiMocks.fetchProxiesAPI.mockResolvedValue(proxiesWith([]))
+    const store = useProxiesStore()
+    await store.fetchProxies()
+
+    // The core records the member group's own reading during the batch test.
+    apiMocks.proxyGroupLatencyTestAPI.mockImplementationOnce(async () => {
+      apiMocks.fetchProxiesAPI.mockResolvedValue(proxiesWith(groupHistory))
+      return { JP: 88, 'node-a': 64 }
+    })
+    await store.proxyGroupLatencyTest('PROXY')
+    expect(store.getLatencyByName('JP', url)).toBe(88)
+    expect(store.getLatencyHistoryByName('JP', url)).toEqual(groupHistory)
+    // The group's reading must not overwrite its selected leaf's.
+    expect(store.getLatencyByName('node-a', url)).toBe(64)
+
+    // A page refresh starts from a fresh store and only the core's data.
+    setActivePinia(createPinia())
+    const refreshed = useProxiesStore()
+    await refreshed.fetchProxies()
+    expect(refreshed.getLatencyByName('JP', url)).toBe(88)
+    expect(refreshed.getLatencyByName('node-a', url)).toBe(64)
   })
 
   it('uses a load-balancing group as its own probe target', async () => {
