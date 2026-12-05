@@ -9,7 +9,7 @@ import type {
   RuleProvider,
 } from '~/types'
 import ky from 'ky'
-import { compareVersions, isSingBoxVersion } from '~/utils'
+import { compareVersions } from '~/utils'
 import { useControlApi } from './useControlApi'
 import { useControlInfo } from './useControlInfo'
 import { useMockData } from './useMockData'
@@ -606,80 +606,6 @@ export function useConfigActions() {
 }
 
 // Release API
-const METACUBEX_MIHOMO_REPOSITORY_URL = 'repos/MetaCubeX/mihomo'
-const VERNESONG_MIHOMO_REPOSITORY_URL = 'repos/vernesong/mihomo'
-
-type BackendReleaseChannel = 'alpha' | 'beta' | 'meta' | 'stable'
-
-function isAsciiWord(char: string | undefined): boolean {
-  if (!char) return false
-  const lower = char.toLowerCase()
-  return (
-    (lower >= 'a' && lower <= 'z') ||
-    (char >= '0' && char <= '9') ||
-    char === '_'
-  )
-}
-
-function backendVersionParts(currentVersion: string): {
-  channel: Exclude<BackendReleaseChannel, 'stable'> | undefined
-  suffix: string
-} {
-  const value = currentVersion.toLowerCase()
-  let best:
-    | {
-        index: number
-        channel: Exclude<BackendReleaseChannel, 'stable'>
-        suffix: string
-      }
-    | undefined
-
-  for (const channel of ['alpha', 'beta', 'meta'] as const) {
-    let index = value.indexOf(channel)
-    while (index !== -1) {
-      const hasBoundary = index === 0 || !isAsciiWord(value[index - 1])
-      let suffixStart = index + channel.length
-      if (value[suffixStart] === '-') suffixStart++
-      const hasSuffix =
-        suffixStart < value.length && value[suffixStart]!.trim() !== ''
-      if (hasBoundary && hasSuffix) {
-        let suffixEnd = suffixStart
-        while (suffixEnd < value.length && value[suffixEnd]!.trim() !== '') {
-          suffixEnd++
-        }
-        const candidate = {
-          index,
-          channel,
-          suffix: currentVersion.slice(suffixStart, suffixEnd),
-        }
-        if (!best || candidate.index < best.index) best = candidate
-        break
-      }
-      index = value.indexOf(channel, index + channel.length)
-    }
-  }
-
-  return best
-    ? { channel: best.channel, suffix: best.suffix }
-    : { channel: undefined, suffix: '' }
-}
-
-function resolveBackendReleaseTarget(currentVersion: string): {
-  channel: BackendReleaseChannel
-  repositoryURL: string
-  versionSuffix: string
-} {
-  const { channel, suffix } = backendVersionParts(currentVersion)
-
-  return {
-    channel: channel ?? 'stable',
-    repositoryURL: currentVersion.toLowerCase().includes('-smart-')
-      ? VERNESONG_MIHOMO_REPOSITORY_URL
-      : METACUBEX_MIHOMO_REPOSITORY_URL,
-    versionSuffix: suffix,
-  }
-}
-
 function isStableRelease(release: ReleaseAPIResponse) {
   const tagName = release.tag_name.toLowerCase()
 
@@ -688,12 +614,6 @@ function isStableRelease(release: ReleaseAPIResponse) {
     !tagName.includes('alpha') &&
     !tagName.includes('prerelease')
   )
-}
-
-function isAlphaRelease(release: ReleaseAPIResponse) {
-  const tagName = release.tag_name.toLowerCase()
-
-  return tagName.includes('alpha') || tagName.includes('prerelease')
 }
 
 interface ReleaseAPIResponse {
@@ -855,32 +775,5 @@ export async function fetchFrontendReleasesAPI(
     .slice(0, count)
     .map((release) =>
       toReleaseInfo(release, release.tag_name === currentVersion),
-    )
-}
-
-export async function fetchBackendReleasesAPI(
-  currentVersion: string,
-  count: number = 10,
-): Promise<ReleaseInfo[]> {
-  if (isSingBoxVersion(currentVersion)) return []
-  const { channel, repositoryURL, versionSuffix } =
-    resolveBackendReleaseTarget(currentVersion)
-  if (channel === 'beta') return []
-  const releases = await cachedReleaseRequest(
-    useGithubAPI(),
-    `${repositoryURL}/releases`,
-    Math.max(20, channel === 'alpha' ? count * 2 : count),
-  )
-
-  return releases
-    .filter(channel === 'alpha' ? isAlphaRelease : isStableRelease)
-    .slice(0, count)
-    .map((release) =>
-      toReleaseInfo(
-        release,
-        channel === 'stable'
-          ? release.tag_name === currentVersion
-          : release.assets.some(({ name }) => name.includes(versionSuffix)),
-      ),
     )
 }

@@ -10,7 +10,6 @@ import {
 } from '@floating-ui/vue'
 import { IconInfoCircle } from '@tabler/icons-vue'
 import {
-  fetchBackendReleasesAPI,
   fetchFrontendReleasesAPI,
   frontendReleaseAPI,
   useConfigActions,
@@ -54,10 +53,8 @@ const frontendRelease = ref<{
 }>()
 
 const frontendReleases = ref<ReleaseInfo[]>([])
-const backendReleases = ref<ReleaseInfo[]>([])
 
 const isLoadingFrontendReleases = ref(true)
-const isLoadingBackendReleases = ref(true)
 
 // Computed for loading states
 const upgradingUI = computed(() => configActions.upgradingUI.value)
@@ -79,27 +76,6 @@ const {
     flip(),
     shift({ padding: 8 }),
     arrow({ element: frontendArrow }),
-  ],
-  whileElementsMounted: autoUpdate,
-})
-
-// Floating UI for backend tooltip
-const backendReference = ref<HTMLElement | null>(null)
-const backendFloating = ref<HTMLElement | null>(null)
-const backendArrow = ref<HTMLElement | null>(null)
-const isBackendTooltipOpen = ref(false)
-
-const {
-  floatingStyles: backendFloatingStyles,
-  middlewareData: backendMiddlewareData,
-  placement: backendPlacement,
-} = useFloating(backendReference, backendFloating, {
-  placement: 'top',
-  middleware: [
-    offset(10),
-    flip(),
-    shift({ padding: 8 }),
-    arrow({ element: backendArrow }),
   ],
   whileElementsMounted: autoUpdate,
 })
@@ -132,15 +108,9 @@ const frontendArrowStyles = computed(() =>
   getArrowStyles(frontendMiddlewareData.value, frontendPlacement.value),
 )
 
-const backendArrowStyles = computed(() =>
-  getArrowStyles(backendMiddlewareData.value, backendPlacement.value),
-)
-
 // Hover timeout handlers
 let frontendOpenTimeout: ReturnType<typeof setTimeout> | null = null
 let frontendCloseTimeout: ReturnType<typeof setTimeout> | null = null
-let backendOpenTimeout: ReturnType<typeof setTimeout> | null = null
-let backendCloseTimeout: ReturnType<typeof setTimeout> | null = null
 
 function clearFrontendTimeouts() {
   if (frontendOpenTimeout) {
@@ -150,17 +120,6 @@ function clearFrontendTimeouts() {
   if (frontendCloseTimeout) {
     clearTimeout(frontendCloseTimeout)
     frontendCloseTimeout = null
-  }
-}
-
-function clearBackendTimeouts() {
-  if (backendOpenTimeout) {
-    clearTimeout(backendOpenTimeout)
-    backendOpenTimeout = null
-  }
-  if (backendCloseTimeout) {
-    clearTimeout(backendCloseTimeout)
-    backendCloseTimeout = null
   }
 }
 
@@ -187,29 +146,6 @@ function onFrontendTooltipMouseLeave() {
   isFrontendTooltipOpen.value = false
 }
 
-function onBackendMouseEnter() {
-  clearBackendTimeouts()
-  backendOpenTimeout = setTimeout(() => {
-    isBackendTooltipOpen.value = true
-  }, 200)
-}
-
-function onBackendMouseLeave() {
-  clearBackendTimeouts()
-  backendCloseTimeout = setTimeout(() => {
-    isBackendTooltipOpen.value = false
-  }, 100)
-}
-
-function onBackendTooltipMouseEnter() {
-  clearBackendTimeouts()
-}
-
-function onBackendTooltipMouseLeave() {
-  clearBackendTimeouts()
-  isBackendTooltipOpen.value = false
-}
-
 // Fetch release info
 async function fetchReleaseInfo() {
   if (!actualFrontendVersion.value || !actualBackendVersion.value) return
@@ -226,7 +162,6 @@ async function fetchReleaseInfo() {
 // Fetch releases list
 async function fetchReleases() {
   isLoadingFrontendReleases.value = true
-  isLoadingBackendReleases.value = true
 
   try {
     frontendReleases.value = await fetchFrontendReleasesAPI(
@@ -237,17 +172,6 @@ async function fetchReleases() {
     console.error('Failed to fetch frontend releases:', err)
   } finally {
     isLoadingFrontendReleases.value = false
-  }
-
-  try {
-    backendReleases.value = await fetchBackendReleasesAPI(
-      actualBackendVersion.value,
-      10,
-    )
-  } catch (err) {
-    console.error('Failed to fetch backend releases:', err)
-  } finally {
-    isLoadingBackendReleases.value = false
   }
 }
 
@@ -359,47 +283,11 @@ watch(
     </Teleport>
 
     <!-- Backend Version -->
-    <button
-      ref="backendReference"
-      type="button"
-      class="btn relative btn-sm"
-      @mouseenter="onBackendMouseEnter"
-      @mouseleave="onBackendMouseLeave"
-    >
+    <div class="btn pointer-events-none relative btn-sm">
       <span class="flex w-full items-center justify-center gap-2 text-xs">
         {{ actualBackendVersion }}
       </span>
-    </button>
-
-    <!-- Backend Changelog Tooltip -->
-    <Teleport to="body">
-      <Transition
-        enter-active-class="transition-opacity duration-150"
-        leave-active-class="transition-opacity duration-100"
-        enter-from-class="opacity-0"
-        leave-to-class="opacity-0"
-      >
-        <div
-          v-if="isBackendTooltipOpen"
-          ref="backendFloating"
-          :style="backendFloatingStyles"
-          class="z-70 max-h-96 overflow-y-auto rounded-xl bg-base-100 p-4 text-neutral-content shadow-xl"
-          @mouseenter="onBackendTooltipMouseEnter"
-          @mouseleave="onBackendTooltipMouseLeave"
-        >
-          <!-- Arrow -->
-          <div
-            ref="backendArrow"
-            class="absolute h-2 w-2 rotate-45 bg-base-100"
-            :style="backendArrowStyles"
-          />
-          <Changelog
-            :releases="backendReleases"
-            :is-loading="isLoadingBackendReleases"
-          />
-        </div>
-      </Transition>
-    </Teleport>
+    </div>
   </div>
 
   <!-- Collapsed sidebar rail: one compact button keeps the versions reachable
